@@ -1,0 +1,8 @@
+runtime/
+models/
+settings.json
+settings.tmp
+voices.json
+log.txt
+__pycache__/
+*.pyc

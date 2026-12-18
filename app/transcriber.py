@@ -155,10 +155,90 @@ class App:
         self.root.after(3000, self._title_tick)
         self.update_pending: str | None = None
         mode = self.cfg.get("start_mode", "window")
-        if mode == "maximized":
+        if mode == "mini" or (mode == "window" and self.cfg.get("was_mini")):
+            self.root.after(30, self.toggle_mini)
+        elif mode == "maximized":
             self.root.after(50, lambda: self.root.state("zoomed") if sys.platform == "win32" else None)
         elif mode == "minimized":
             self.root.after(50, self.root.iconify)
+
+    # ------------------------------------------------------------ мини-режим
+    def toggle_mini(self) -> None:
+        """Полоска: название, ▁, ⚙, Старт, выбор модели голоса и две строки живого текста."""
+        if not self.mini:
+            if self.root.state() == "normal":
+                self.cfg["geometry"] = self.root.geometry()
+            self.root.state("normal")
+            self.body.pack_forget()
+            self.bottom.pack_forget()
+            self.mini_row.pack(side="top", fill="x")
+            self.mini_text.pack(side="top", fill="both", expand=True, padx=10, pady=(0, 8))
+            self.mini_btn.configure(text="окно")
+            self.mini = True
+            self.root.minsize(300, 120)
+            self.root.update_idletasks()
+            geo = self.cfg.get("mini_geometry")
+            if geo:
+                self.root.geometry(geo)
+            else:
+                w_, h_ = 420, self.root.winfo_reqheight()
+                x = self.root.winfo_screenwidth() - w_ - 20
+                y = self.root.winfo_screenheight() - h_ - 80
+                self.root.geometry(f"{w_}x{h_}+{x}+{y}")
+        else:
+            self.cfg["mini_geometry"] = self.root.geometry()
+            self.mini_row.pack_forget()
+            self.mini_text.pack_forget()
+            self.bottom.pack(side="bottom", fill="x")
+            self.body.pack(fill="both", expand=True, padx=10)
+            self.mini_btn.configure(text="мини")
+            self.mini = False
+            self.root.minsize(380, 260)
+            self.root.geometry(self.cfg.get("geometry") or DEFAULTS["geometry"])
+        self.cfg["was_mini"] = self.mini
+        save_cfg(self.cfg)
+        self._render()
+
+    def set_speaker_mode(self, mode: str) -> None:
+        self._set("speaker_mode", mode)
+        self.mode_var.set(self.mode_names.get(mode, "Точно"))
+        if self.session is None:
+            threading.Thread(target=self._load_speaker_model, daemon=True).start()
+            self.set_status(f"Модель голоса: {self.mode_names.get(mode)}")
+        else:
+            self.set_status("Модель голоса сменится со следующей записи")
+
+    def _render_mini(self) -> None:
+        """Две строки: кто говорит и конец его последней фразы (черновик, пока человек говорит)."""
+        import tkinter.font as tkfont
+        t = self.mini_text
+        t.delete("1.0", "end")
+        item = None
+        if self.partials:
+            spk, (label, txt) = list(self.partials.items())[-1]
+            item = (engine.ME if spk == engine.ME else label, label, txt, True)
+        elif self.transcript is not None and self.transcript.entries:
+            e, label, txt = self.transcript.rows()[-1]
+            item = (e.speaker, label, txt, False)
+        if item is None:
+            t.insert("end", "Нажмите «Старт» — здесь появится текст.", "hint")
+            return
+        key, label, txt, partial = item
+        f = tkfont.Font(font=t.cget("font"))
+        width = max(100, t.winfo_width() - 20)
+        budget = width * 2 - f.measure(label + ": ") - f.measure("…  ")
+        if f.measure(txt) > budget:  # оставляем конец фразы, сколько влезает в две строки
+            lo, hi = 0, len(txt)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if f.measure(txt[mid:]) > budget:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            cut = txt.find(" ", lo)
+            txt = "…" + txt[cut + 1 if 0 <= cut < lo + 15 else lo:]
+        t.insert("end", f"{label}: ", ("name", self._speaker_tag(key, label)))
+        t.insert("end", txt, ("partial",) if partial else ())
 
     # ------------------------------------------------------------ внешний вид
     @property
@@ -175,12 +255,30 @@ class App:
         self.top.pack(side="top", fill="x")
         self.title_var = tk.StringVar(value=self.cfg.get("title", "Созвон"))
         self.title_entry = ttk.Entry(self.top, textvariable=self.title_var, font=("Segoe UI", 11))
-        self.title_entry.pack(side="left", fill="x", expand=True)
         self.title_entry.bind("<Key>", lambda e: setattr(self, "title_manual", True))
         self.start_btn = ttk.Button(self.top, text="● Старт", style="Big.TButton", command=self.toggle,
                                     state="disabled", width=9)
         self.start_btn.pack(side="right", padx=(6, 0))
         ttk.Button(self.top, text="⚙", width=3, command=self.open_settings).pack(side="right", padx=(6, 0))
+        self.mini_btn = ttk.Button(self.top, text="мини", style="Small.TButton", width=5, command=self.toggle_mini)
+        self.mini_btn.pack(side="right", padx=(6, 0))
+        self.title_entry.pack(side="left", fill="x", expand=True)  # после кнопок: сжимается поле, не кнопки
+
+        # мини-режим: выбор модели голоса и пара строк живого текста
+        import speakers
+        self.mini_row = ttk.Frame(self.root, padding=(10, 0, 10, 4))
+        ttk.Label(self.mini_row, text="Модель голоса:", style="Muted.TLabel").pack(side="left")
+        self.mode_names = {"fast": "Быстро", "balanced": "Баланс", "accurate": "Точно"}
+        self.mode_var = tk.StringVar(value=self.mode_names.get(self.cfg.get("speaker_mode", "accurate"), "Точно"))
+        mode_box = ttk.Combobox(self.mini_row, textvariable=self.mode_var, state="readonly", width=10,
+                                values=[self.mode_names[m] for m in speakers.MODES])
+        mode_box.pack(side="left", padx=(6, 0))
+        mode_box.bind("<<ComboboxSelected>>", lambda e: self.set_speaker_mode(
+            {v: k for k, v in self.mode_names.items()}[self.mode_var.get()]))
+        self.mini_text = tk.Text(self.root, height=2, wrap="word", font=("Segoe UI", 10), relief="flat", padx=8,
+                                 pady=4, cursor="arrow", undo=False)
+        self.mini_text.bind("<Key>", self._readonly_key)
+        self.mini = False
 
         self.bottom = ttk.Frame(self.root, padding=(10, 6, 10, 8))
         self.bottom.pack(side="bottom", fill="x")
@@ -247,6 +345,7 @@ class App:
         st.configure("TButton", background=C["panel"], foreground=C["text"], padding=(8, 4), relief="flat")
         st.map("TButton", background=[("active", C["line"]), ("disabled", C["bg"])],
                foreground=[("disabled", C["muted"])])
+        st.configure("Small.TButton", padding=(6, 4))
         st.configure("Big.TButton", font=("Segoe UI", 10, "bold"), padding=(10, 5))
         st.configure("Rec.TButton", font=("Segoe UI", 10, "bold"), padding=(10, 5), background=C["rec"],
                      foreground="#ffffff")
@@ -281,6 +380,15 @@ class App:
         self.lvl.configure(bg=C["bg"])
         self.text.configure(bg=C["panel"], fg=C["text"], insertbackground=C["text"], selectbackground=C["sel"],
                             selectforeground=C["text"], inactiveselectbackground=C["sel"])
+        self.mini_text.configure(bg=C["panel"], fg=C["text"], insertbackground=C["text"],
+                                 selectbackground=C["sel"], highlightthickness=0)
+        for w in (self.text, self.mini_text):
+            w.tag_configure("partial", foreground=C["muted"])
+            w.tag_configure("hint", foreground=C["muted"], font=("Segoe UI", 10))
+            w.tag_configure("name", font=("Segoe UI", 10 if w is self.mini_text else 11, "bold"))
+            w.tag_configure("me", foreground=C["me"])
+            for i, col in enumerate(C["speakers"]):
+                w.tag_configure(f"spk{i}", foreground=col)
         self.text.tag_configure("time", foreground=C["muted"], font=("Segoe UI", 9))
         self.text.tag_configure("partial", foreground=C["muted"])
         self.text.tag_configure("hint", foreground=C["muted"], font=("Segoe UI", 10))
@@ -624,6 +732,9 @@ class App:
 
     def _render(self) -> None:
         self._render_pending = False
+        if self.mini:
+            self._render_mini()
+            return
         if self.transcript is None:
             return
         at_bottom = self.text.yview()[1] > 0.98
@@ -847,13 +958,16 @@ class App:
         smf = ttk.Frame(f)
         smf.grid(row=4, column=1, columnspan=2, sticky="w", pady=(14, 4))
         for val, txt in (("window", "окном — размер и место как в прошлый раз"), ("maximized", "на весь экран"),
-                         ("minimized", "свёрнутым в панель задач")):
+                         ("minimized", "свёрнутым в панель задач"),
+                         ("mini", "мини-полоской: Старт, модель голоса и 2 строки текста")):
             ttk.Radiobutton(smf, text=txt, value=val, variable=sm,
                             command=lambda: self._set("start_mode", sm.get())).pack(anchor="w")
 
         def compact():
             self.root.state("normal")
-            w_, h_ = 420, 320
+            if self.mini:
+                self.toggle_mini()
+            w_, h_ = 380, 260  # самый маленький размер обычного окна
             x = self.root.winfo_screenwidth() - w_ - 20
             y = self.root.winfo_screenheight() - h_ - 80
             self.root.geometry(f"{w_}x{h_}+{x}+{y}")
@@ -966,9 +1080,7 @@ class App:
         have = speakers.available_modes(MODELS)
 
         def set_mode():
-            self._set("speaker_mode", smode.get())
-            if self.session is None:
-                threading.Thread(target=self._load_speaker_model, daemon=True).start()
+            self.set_speaker_mode(smode.get())
 
         for val in speakers.MODES:
             rb = ttk.Radiobutton(mf, text=speakers.MODE_TITLES[val], value=val, variable=smode, command=set_mode)
@@ -1174,7 +1286,8 @@ class App:
             except Exception:  # noqa: BLE001
                 log(traceback.format_exc())
         if self.root.state() == "normal":
-            self.cfg["geometry"] = self.root.geometry()
+            self.cfg["mini_geometry" if self.mini else "geometry"] = self.root.geometry()
+        self.cfg["was_mini"] = self.mini
         self.cfg["title"] = self.title_var.get()
         save_cfg(self.cfg)
         self.root.destroy()

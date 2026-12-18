@@ -147,6 +147,7 @@ class App:
         root.minsize(380, 260)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._build()
+        self._fix_shortcuts()
         self.apply_look()
         self.set_status("Загружаю модели…")
         threading.Thread(target=self._load, daemon=True).start()
@@ -204,6 +205,35 @@ class App:
         self.text.tag_bind("name", "<Enter>", lambda e: self.text.configure(cursor="hand2"))
         self.text.tag_bind("name", "<Leave>", lambda e: self.text.configure(cursor="arrow"))
         self._hint()
+
+    def _fix_shortcuts(self) -> None:
+        """Ctrl+C/V/X/A при русской раскладке: tkinter их не понимает, поэтому ловим по коду клавиши."""
+        codes = {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"}
+
+        def on_key(e):
+            ev = codes.get(e.keycode)
+            if ev and e.keysym.lower() not in ("v", "c", "x", "a"):
+                if ev == "<<SelectAll>>" and isinstance(e.widget, (tk.Entry, ttk.Entry)):
+                    e.widget.select_range(0, "end")
+                    e.widget.icursor("end")
+                else:
+                    e.widget.event_generate(ev)
+                return "break"
+            return None
+
+        self.root.bind_all("<Control-KeyPress>", on_key, add="+")
+
+        def entry_menu(e):
+            w = e.widget
+            m = tk.Menu(self.root, tearoff=0)
+            m.add_command(label="Вставить", command=lambda: w.event_generate("<<Paste>>"))
+            m.add_command(label="Копировать", command=lambda: w.event_generate("<<Copy>>"))
+            m.add_command(label="Вырезать", command=lambda: w.event_generate("<<Cut>>"))
+            m.tk_popup(e.x_root, e.y_root)
+            return "break"
+
+        for cls in ("TEntry", "Entry"):
+            self.root.bind_class(cls, "<Button-3>", entry_menu, add="+")
 
     def apply_look(self) -> None:
         C = self.C
@@ -297,9 +327,11 @@ class App:
                 # модели голоса не скачались при установке — докачиваем сами (около 160 МБ)
                 self.events.put(engine.Event("status", text="Докачиваю модели голоса (около 160 МБ)…"))
                 try:
-                    engine.download_speaker_models(MODELS, log=log)
+                    errs = engine.download_speaker_models(MODELS, log=log)
                 except Exception as e:  # noqa: BLE001
+                    errs = [str(e)]
                     log(f"speaker models download failed: {e}")
+                self.speaker_download_error = "; ".join(errs)
             self._load_speaker_model()
             log(f"models loaded in {time.monotonic() - t0:.1f}s, speakers={self.embedder.mode if self.embedder else 'no'}")
             import pyaudiowpatch as pyaudio
@@ -505,6 +537,8 @@ class App:
             if upd:
                 save_cfg(self.cfg)
             self.set_status(f"Обновлено до версии {upd}. Готово." if upd else "Готово. Нажмите «Старт».")
+            if getattr(self, "speaker_download_error", ""):
+                self.set_status("Модели голоса не скачались — подробности в log.txt")
             self.root.after(6 * 3600 * 1000, self._periodic_update_check)
         elif k == "fatal":
             self.set_status("Ошибка загрузки моделей")
@@ -818,6 +852,27 @@ class App:
         ttk.Checkbutton(f, text="Обновляться автоматически (с GitHub)", variable=au,
                         command=lambda: self._set("auto_update", au.get())).grid(row=7, column=0, columnspan=2,
                                                                                 sticky="w", pady=(16, 0))
+        upd_info = tk.StringVar()
+
+        def check_now():
+            upd_info.set("Проверяю…")
+
+            def work():
+                try:
+                    import updater
+                    v = updater.check(ROOT)
+                    msg = f"Есть версия {v} — обновляюсь" if v else f"У вас последняя версия ({VERSION})"
+                    if v:
+                        self.events.put(engine.Event("update_available", text=v))
+                except Exception as e:  # noqa: BLE001
+                    msg = f"Не удалось проверить: {e}"
+                self.root.after(0, lambda: upd_info.set(msg))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        ttk.Button(f, text="Проверить обновления сейчас", command=check_now).grid(row=8, column=0, sticky="w",
+                                                                                pady=(6, 0))
+        ttk.Label(f, textvariable=upd_info, style="Muted.TLabel").grid(row=8, column=1, sticky="w", padx=8)
 
         # --- Звук и файлы
         f = ttk.Frame(nb, padding=12)

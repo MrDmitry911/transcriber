@@ -296,20 +296,37 @@ def download_models(models_dir: Path) -> None:
     download_speaker_models(models_dir)
 
 
-def download_speaker_models(models_dir: Path, log=print) -> None:
-    """Модели голоса с GitHub (sherpa-onnx). Пропускает уже скачанные."""
+SPK_HF_REPO = "csukuangfj/speaker-embedding-models"  # те же файлы, что в релизах sherpa-onnx на GitHub
+
+
+def download_speaker_models(models_dir: Path, log=print) -> list[str]:
+    """Модели голоса: сначала с Hugging Face (оттуда же качается распознавание), при неудаче — с GitHub.
+    Возвращает список ошибок (пустой — всё скачано)."""
     import urllib.request
 
     import speakers
 
+    errors = []
     for name in speakers.ALL_MODELS:
         spk = models_dir / "speaker" / f"{name}.onnx"
-        if not spk.exists() or spk.stat().st_size < 1_000_000:
-            spk.parent.mkdir(parents=True, exist_ok=True)
+        if spk.exists() and spk.stat().st_size > 1_000_000:
+            continue
+        spk.parent.mkdir(parents=True, exist_ok=True)
+        log(f"  downloading {name}")
+        try:
+            from huggingface_hub import hf_hub_download
+            hf_hub_download(SPK_HF_REPO, f"{name}.onnx", local_dir=models_dir / "speaker")
+            continue
+        except Exception as e:  # noqa: BLE001
+            log(f"  huggingface failed for {name}: {e}")
+        try:
             tmp = spk.with_suffix(".part")
-            log(f"  downloading {name}")
-            urllib.request.urlretrieve(speakers.BASE_URL + f"{name}.onnx", tmp)
+            urllib.request.urlretrieve(speakers.BASE_URL + urllib.request.quote(f"{name}.onnx"), tmp)
             os.replace(tmp, spk)
+        except Exception as e:  # noqa: BLE001
+            log(f"  github failed for {name}: {e}")
+            errors.append(f"{name}: {e}")
+    return errors
 
 
 def load_models(models_dir: Path):

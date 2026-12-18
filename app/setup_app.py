@@ -64,7 +64,10 @@ def main() -> None:
     engine.load_models(models)
     print("  Models OK")
     if sys.platform == "win32":
-        make_shortcuts()
+        try:
+            make_shortcuts()
+        except Exception as e:  # noqa: BLE001
+            print("  shortcuts failed:", e)
         print("  Shortcuts: desktop, Start menu, taskbar pin (if any)")
 
 

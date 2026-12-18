@@ -293,6 +293,13 @@ def download_models(models_dir: Path) -> None:
     for repo, files, sub in ((ASR_REPO, ASR_FILES, "gigaam-v4"), (VAD_REPO, VAD_FILES, "silero-vad")):
         for f in files:
             hf_hub_download(repo, f, local_dir=models_dir / sub)
+    download_speaker_models(models_dir)
+
+
+def download_speaker_models(models_dir: Path, log=print) -> None:
+    """Модели голоса с GitHub (sherpa-onnx). Пропускает уже скачанные."""
+    import urllib.request
+
     import speakers
 
     for name in speakers.ALL_MODELS:
@@ -300,7 +307,7 @@ def download_models(models_dir: Path) -> None:
         if not spk.exists() or spk.stat().st_size < 1_000_000:
             spk.parent.mkdir(parents=True, exist_ok=True)
             tmp = spk.with_suffix(".part")
-            print("  downloading", name)
+            log(f"  downloading {name}")
             urllib.request.urlretrieve(speakers.BASE_URL + f"{name}.onnx", tmp)
             os.replace(tmp, spk)
 

@@ -21,6 +21,7 @@ psutil==7.2.2
 pyaudiowpatch==0.2.12.9
 pycaw==20260927
 python-dateutil==2.9.0.post0
+pywin32==312
 pyyaml==6.0.4
 recurring-ical-events==3.8.2
 scipy==1.18.1

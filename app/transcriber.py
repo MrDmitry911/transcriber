@@ -139,6 +139,10 @@ class App:
         calendar_ical.start_background(self.calendar)
 
         root.title("Транскрибатор")
+        try:
+            root.iconbitmap(default=str(Path(__file__).resolve().parent / "icon.ico"))
+        except tk.TclError:
+            pass
         root.geometry(self.cfg.get("geometry") or DEFAULTS["geometry"])
         root.minsize(380, 260)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -288,6 +292,14 @@ class App:
         try:
             t0 = time.monotonic()
             self.model, self.vad_path, models_dir = engine.load_models(MODELS)
+            import speakers
+            if len(speakers.available_modes(MODELS)) < len(speakers.MODES):
+                # модели голоса не скачались при установке — докачиваем сами (около 160 МБ)
+                self.events.put(engine.Event("status", text="Докачиваю модели голоса (около 160 МБ)…"))
+                try:
+                    engine.download_speaker_models(MODELS, log=log)
+                except Exception as e:  # noqa: BLE001
+                    log(f"speaker models download failed: {e}")
             self._load_speaker_model()
             log(f"models loaded in {time.monotonic() - t0:.1f}s, speakers={self.embedder.mode if self.embedder else 'no'}")
             import pyaudiowpatch as pyaudio
@@ -484,7 +496,9 @@ class App:
 
     def _handle(self, ev: engine.Event) -> None:
         k = ev.kind
-        if k == "ready":
+        if k == "status":
+            self.set_status(ev.text)
+        elif k == "ready":
             self.refresh_devices()
             self.start_btn.configure(state="normal")
             upd = self.cfg.pop("just_updated", None)
@@ -823,7 +837,7 @@ class App:
             m, s = self.device_names()
             mic_box["values"], spk_box["values"] = m, s
 
-        ttk.Button(f, text="Обновить список", command=refresh).grid(row=2, column=1, sticky="w", pady=(2, 10))
+        ttk.Button(f, text="Обновить список (подключили новую гарнитуру)", command=refresh).grid(row=2, column=1, sticky="w", pady=(2, 10))
         ttk.Label(f, text="Если в звонке Bluetooth-наушники, выберите в «Звук собеседника» устройство "
                           "«Головной телефон / Hands-Free».", style="Muted.TLabel", wraplength=480).grid(
             row=3, column=0, columnspan=2, sticky="w")
@@ -891,10 +905,17 @@ class App:
             rb.pack(anchor="w")
             if val not in have:
                 rb.configure(state="disabled")
+        if len(have) < len(speakers.MODES):
+            ttk.Label(mf, text="Серые режимы ещё не скачаны: программа докачает их при следующем запуске "
+                               "(нужен интернет).", style="Muted.TLabel", wraplength=480).pack(anchor="w")
         pr = tk.BooleanVar(value=bool(self.cfg.get("post_relabel", True)))
-        ttk.Checkbutton(mf, text="После «Стоп» пересчитать подписи по всему звонку (1–3 секунды)", variable=pr,
+        ttk.Checkbutton(mf, text="После «■ Стоп» (конец записи) перепроверить, кто что сказал", variable=pr,
                         command=lambda: self._set("post_relabel", pr.get())).pack(anchor="w", pady=(6, 0))
-        ttk.Label(f, text="Запомненные голоса").grid(row=6, column=0, sticky="w", pady=(14, 4))
+        ttk.Label(f, text="Запомненные голоса").grid(row=5, column=0, sticky="w", pady=(14, 0))
+        ttk.Label(f, text="Сюда сами попадают люди, которых вы подписали по имени в тексте звонка "
+                          "(щелчок по «Собеседник 2» → «Переименовать»). Вписать имя здесь нельзя: "
+                          "программе нужен голос из звонка.", style="Muted.TLabel", wraplength=480).grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(0, 4))
         lb = tk.Listbox(f, height=7, bg=C["field"], fg=C["text"], selectbackground=C["sel"], relief="flat",
                         highlightthickness=1, highlightbackground=C["line"])
         lb.grid(row=7, column=0, columnspan=2, sticky="nsew")
@@ -907,7 +928,7 @@ class App:
                 self.profiles.delete(lb.get(sel[0]))
                 lb.delete(sel[0])
 
-        ttk.Button(f, text="Забыть выбранный голос", command=forget).grid(row=8, column=0, sticky="w", pady=6)
+        ttk.Button(f, text="Удалить выбранного человека из памяти", command=forget).grid(row=8, column=0, sticky="w", pady=6)
         f.columnconfigure(1, weight=1)
         f.rowconfigure(7, weight=1)
 
@@ -970,14 +991,17 @@ class App:
             if getattr(self, "watcher", None):
                 self.watcher.enabled = cp.get()
 
-        ttk.Checkbutton(f, text="Замечать созвон и предлагать запись", variable=cp, command=set_cp).grid(
+        ttk.Checkbutton(f, text="Предлагать запись, когда начинается звонок", variable=cp, command=set_cp).grid(
             row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(f, text="Окошко появляется, когда программа одновременно держит микрофон и воспроизводит звук "
-                          "(голос собеседника). Голосовые сообщения и диктовка в ИИ его не вызывают. "
-                          "Запись, начатая из окошка, сама останавливается, когда созвон заканчивается.",
+        ttk.Label(f, text="В углу экрана всплывёт окошко «Идёт созвон — записывать?». Оно появляется, только "
+                          "когда одна программа (Telegram, Zoom, браузер) одновременно слушает ваш микрофон и "
+                          "играет голос собеседника. На голосовые сообщения и диктовку не реагирует. Если запись "
+                          "начата из окошка, она сама остановится, когда звонок закончится.\n\nПоле ниже обычно пустое: "
+                          "оно заполняется само кнопкой «Не предлагать для…» в окошке. Вручную — через запятую, "
+                          "например: chrome.exe, discord.exe",
                   style="Muted.TLabel", wraplength=500).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 8))
         ex = tk.StringVar(value=", ".join(self.cfg.get("excluded_apps", [])))
-        ttk.Label(f, text="Не предлагать для").grid(row=2, column=0, sticky="w")
+        ttk.Label(f, text="Программы, где окошко\nне показывать").grid(row=2, column=0, sticky="w")
         e_ex = ttk.Entry(f, textvariable=ex, width=40)
         e_ex.grid(row=2, column=1, sticky="ew")
 

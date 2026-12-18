@@ -18,7 +18,9 @@ from pathlib import Path
 
 REPO = "MrDmitry911/transcriber"
 BRANCH = "main"
-VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/app/version.txt"
+API_VERSION_URL = f"https://api.github.com/repos/{REPO}/contents/app/version.txt?ref={BRANCH}"
+API_COMMIT_URL = f"https://api.github.com/repos/{REPO}/commits/{BRANCH}"
+VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/app/version.txt"  # запасной, с кэшем до 5 минут
 ZIP_URL = f"https://github.com/{REPO}/archive/refs/heads/{BRANCH}.zip"
 UPDATABLE = ("app", "requirements.txt", "install.bat", "start.bat", "Instruktsiya.txt")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -35,20 +37,31 @@ def _ver(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.strip().lstrip("v").split(".") if x.isdigit())
 
 
-def _get(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "Transcriber-updater", "Cache-Control": "no-cache"})
+def _get(url: str, timeout: int = 20, accept: str | None = None) -> bytes:
+    headers = {"User-Agent": "Transcriber-updater", "Cache-Control": "no-cache"}
+    if accept:
+        headers["Accept"] = accept
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
 
 def check(root: Path) -> str | None:
     """Номер новой версии или None."""
-    remote = _get(VERSION_URL).decode("utf-8").strip()
+    try:  # API GitHub отдаёт свежий файл сразу после выкладки
+        remote = _get(API_VERSION_URL, accept="application/vnd.github.raw").decode("utf-8").strip()
+    except Exception:  # noqa: BLE001
+        remote = _get(VERSION_URL).decode("utf-8").strip()
     return remote if _ver(remote) > _ver(local_version(root)) else None
 
 
 def apply(root: Path, log=print) -> None:
-    data = _get(ZIP_URL, timeout=120)
+    try:  # архив конкретного последнего коммита — без риска получить устаревший кэш
+        import json
+        sha = json.loads(_get(API_COMMIT_URL, accept="application/vnd.github+json"))["sha"]
+        data = _get(f"https://github.com/{REPO}/archive/{sha}.zip", timeout=120)
+    except Exception:  # noqa: BLE001
+        data = _get(ZIP_URL, timeout=120)
     tmp = root / "runtime" / "update_tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)

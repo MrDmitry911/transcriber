@@ -340,8 +340,23 @@ class App:
         except Exception as e:  # noqa: BLE001
             log(traceback.format_exc())
             self.events.put(engine.Event("fatal", text=str(e)))
+        self._fix_shortcuts_once()
         self._check_update()
         self._start_call_watcher()
+
+    def _fix_shortcuts_once(self) -> None:
+        """Один раз на каждую версию пересоздать ярлыки (рабочий стол, «Пуск», закреплённый на панели задач)
+        с иконкой микрофона и общим идентификатором окна — чтобы иконка была одна и одинаковая."""
+        if sys.platform != "win32" or self.cfg.get("shortcuts_version") == VERSION:
+            return
+        try:
+            import setup_app
+            setup_app.make_shortcuts()
+            self.cfg["shortcuts_version"] = VERSION
+            save_cfg(self.cfg)
+            log("shortcuts recreated")
+        except Exception as e:  # noqa: BLE001
+            log(f"shortcuts failed: {e}")
 
     def _load_speaker_model(self) -> None:
         import speakers

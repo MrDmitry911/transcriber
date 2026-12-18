@@ -54,6 +54,11 @@ def make_shortcuts() -> None:
             _write_link(p, pyw, args, ROOT, icon)
         except Exception as e:  # noqa: BLE001
             print("  shortcut failed:", p, e)
+    try:  # сбросить кэш иконок Проводника, чтобы новая иконка показалась сразу
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def main() -> None:

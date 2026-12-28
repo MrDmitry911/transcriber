@@ -1,0 +1,6 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/d_rename" android:title="Переименовать" />
+    <item android:id="@+id/d_audio" android:title="Отправить аудио" />
+    <item android:id="@+id/d_again" android:title="Распознать заново" />
+    <item android:id="@+id/d_delete" android:title="Удалить" />
+</menu>

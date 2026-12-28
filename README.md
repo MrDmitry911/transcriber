@@ -10,3 +10,7 @@
 
 Установка: скачать архив (Code → Download ZIP), распаковать, запустить `install.bat`.
 Подробности в `Instruktsiya.txt`.
+
+## Телефон
+
+Версия для Android (диктофон с распознаванием) — папка `android/`, установочный файл в [релизах](https://github.com/MrDmitry911/transcriber/releases).

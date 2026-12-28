@@ -1,0 +1,5 @@
+<paths>
+    <files-path name="records" path="records/" />
+    <files-path name="log" path="log/" />
+    <cache-path name="cache" path="share/" />
+</paths>

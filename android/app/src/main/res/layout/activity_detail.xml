@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar" android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize" app:menu="@menu/detail" app:navigationIcon="@drawable/ic_back" />
+    <TextView android:id="@+id/info" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:textColor="@color/muted" android:textSize="13sp" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:lineSpacingMultiplier="1.15" android:padding="16dp" android:textColor="@color/text" android:textIsSelectable="true"
+            android:textSize="17sp" />
+    </ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="12dp">
+        <com.google.android.material.button.MaterialButton android:id="@+id/copy" android:layout_width="0dp" android:layout_height="56dp"
+            android:layout_marginEnd="8dp" android:layout_weight="1" android:insetTop="0dp" android:insetBottom="0dp" android:text="Копировать" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/share" style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:insetTop="0dp" android:insetBottom="0dp"
+            android:text="Отправить" />
+    </LinearLayout>
+</LinearLayout>

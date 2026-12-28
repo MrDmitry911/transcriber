@@ -3,17 +3,18 @@ package ru.transcriber.app
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
-import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** Обновления из релизов GitHub с метками android-vX.Y. Устанавливает система, подпись проверяет она же. */
+/** Обновления из ветки android-apk: latest.json и сам APK. Устанавливает система, подпись проверяет она же. */
 object Updater {
-    private const val API = "https://api.github.com/repos/MrDmitry911/transcriber/releases?per_page=20"
+    private const val API = "https://api.github.com/repos/MrDmitry911/transcriber/contents/latest.json?ref=android-apk"
+    private const val FILES = "https://raw.githubusercontent.com/MrDmitry911/transcriber/android-apk/"
 
-    class Release(val version: String, val url: String, val sha256: String?)
+    class Release(val version: String, val url: String, val sha256: String)
 
     fun newer(a: String, b: String): Boolean {
         val x = a.split(".").map { it.toIntOrNull() ?: 0 }
@@ -26,27 +27,15 @@ object Updater {
     }
 
     fun parse(json: String, current: String): Release? {
-        val list = JSONArray(json)
-        var best: Release? = null
-        for (i in 0 until list.length()) {
-            val r = list.getJSONObject(i)
-            val tag = r.optString("tag_name")
-            if (!tag.startsWith("android-v") || r.optBoolean("draft")) continue
-            val v = tag.removePrefix("android-v")
-            if (!newer(v, best?.version ?: current)) continue
-            val assets = r.getJSONArray("assets")
-            for (k in 0 until assets.length()) {
-                val a = assets.getJSONObject(k)
-                if (a.getString("name").endsWith(".apk"))
-                    best = Release(v, a.getString("browser_download_url"), a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 })
-            }
-        }
-        return best
+        val j = JSONObject(json)
+        val v = j.getString("version")
+        return if (newer(v, current)) Release(v, FILES + j.getString("file"), j.getString("sha256")) else null
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000; readTimeout = 30_000
         setRequestProperty("User-Agent", "Transcriber-Android")
+        setRequestProperty("Accept", "application/vnd.github.raw, */*")
     }
 
     fun check(): Release? = parse(open(API).inputStream.use { it.readBytes().decodeToString() }, BuildConfig.VERSION_NAME)
@@ -65,7 +54,7 @@ object Updater {
             }
         } }
         val got = md.digest().joinToString("") { "%02x".format(it) }
-        if (r.sha256 != null && got != r.sha256) { f.delete(); error("файл обновления повредился") }
+        if (got != r.sha256) { f.delete(); error("файл обновления повредился") }
         return f
     }
 

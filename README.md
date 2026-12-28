@@ -13,4 +13,4 @@
 
 ## Телефон
 
-Версия для Android (диктофон с распознаванием) — папка `android/`, установочный файл в [релизах](https://github.com/MrDmitry911/transcriber/releases).
+Версия для Android (диктофон с распознаванием) — папка `android/`, установочный файл в ветке [android-apk](https://github.com/MrDmitry911/transcriber/tree/android-apk).

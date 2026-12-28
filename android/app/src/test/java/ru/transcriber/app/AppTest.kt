@@ -77,10 +77,9 @@ class AppTest {
     }
 
     @Test fun updates() {
-        val j = """[{"tag_name":"android-v0.10","draft":false,"assets":[{"name":"a.apk","browser_download_url":"u10","digest":"sha256:${"a".repeat(64)}"}]},
-            {"tag_name":"android-v0.9","assets":[{"name":"a.apk","browser_download_url":"u9"}]},{"tag_name":"v2.0","assets":[]}]"""
-        val r = Updater.parse(j, "0.1")!!
-        assertEquals("0.10", r.version); assertEquals("u10", r.url); assertEquals(64, r.sha256!!.length)
+        val j = """{"version":"0.10","file":"transcriber-0.10.apk","sha256":"${"a".repeat(64)}"}"""
+        val r = Updater.parse(j, "0.9")!!
+        assertEquals("0.10", r.version); assertTrue(r.url.endsWith("/android-apk/transcriber-0.10.apk"))
         assertNull(Updater.parse(j, "0.10"))
     }
 
